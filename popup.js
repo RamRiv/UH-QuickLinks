@@ -1,7 +1,10 @@
 import { DEFAULT_LINKS } from "./links.js";
+import { CATALOG_YEARS, CS_CHECKLIST, MAJORS, checklistProgress, majorLinks } from "./degree.js";
 
-// Key for saving the links list in chrome storage.
+// Keys for saving links, the major choice, and checklist marks in chrome storage.
 const STORAGE_KEY = "links";
+const PROFILE_KEY = "profile";
+const CHECKS_KEY = "degreeChecks";
 
 // Shortcut so I don't have to type document.getElementById every time.
 const $ = (id) => document.getElementById(id);
@@ -19,16 +22,35 @@ const els = {
   addForm: $("addForm"),
   addTitle: $("addTitle"),
   addUrl: $("addUrl"),
+  addTags: $("addTags"),
   addPinned: $("addPinned"),
+  addSubmit: $("addSubmit"),
   addError: $("addError"),
   reset: $("reset"),
+  undo: $("undo"),
   hint: $("hint"),
+  togglePlan: $("togglePlan"),
+  searchWrap: $("searchWrap"),
+  majorSelect: $("majorSelect"),
+  yearWrap: $("yearWrap"),
+  yearSelect: $("yearSelect"),
+  content: $("content"),
+  planView: $("planView"),
+  planNote: $("planNote"),
+  planLinks: $("planLinks"),
+  checklist: $("checklist"),
+  clearChecks: $("clearChecks"),
 };
 
 let links = [];        // The full list of links in the order the user wants them.
 let query = "";        // What the user typed in the search bar (lowercase).
 let activeIndex = 0;   // Which search result is highlighted for the arrow keys.
 let draggedId = null;  // The id of the link being dragged, or null if nothing is.
+let profile = { major: "general", catalogYear: "2025-2026", seeded: "" };
+let checks = {};       // Checklist item ids the student has marked done.
+let editingId = null;  // Link id being edited, or null when the form is adding.
+let lastDeleted = null; // The most recently deleted link, so it can be restored.
+let planOpen = false;
 
 // Checks if chrome storage exists. It won't if popup.html is opened as a normal page for testing.
 const hasChromeStorage = typeof chrome !== "undefined" && chrome.storage?.sync;
@@ -46,6 +68,27 @@ async function load() {
 // Saves the current links list so pins and order stick after the popup closes.
 async function save() {
   if (hasChromeStorage) await chrome.storage.sync.set({ [STORAGE_KEY]: links });
+}
+
+async function loadProfile() {
+  if (!hasChromeStorage) return;
+  const data = await chrome.storage.sync.get([PROFILE_KEY, CHECKS_KEY]);
+  if (data[PROFILE_KEY] && typeof data[PROFILE_KEY] === "object") {
+    profile = {
+      major: data[PROFILE_KEY].major === "cs" ? "cs" : "general",
+      catalogYear: CATALOG_YEARS.some((y) => y.id === data[PROFILE_KEY].catalogYear)
+        ? data[PROFILE_KEY].catalogYear
+        : "2025-2026",
+      seeded: typeof data[PROFILE_KEY].seeded === "string" ? data[PROFILE_KEY].seeded : "",
+    };
+  }
+  if (data[CHECKS_KEY] && typeof data[CHECKS_KEY] === "object") checks = data[CHECKS_KEY];
+}
+
+async function saveProfile() {
+  if (hasChromeStorage) {
+    await chrome.storage.sync.set({ [PROFILE_KEY]: profile, [CHECKS_KEY]: checks });
+  }
 }
 
 // Turns whatever the user typed into a real URL, or returns null if it isn't valid.
@@ -96,7 +139,8 @@ function score(link, q) {
     if (title.startsWith(t)) total += 4;
     else if (title.split(/[\s()/.-]+/).some((w) => w.startsWith(t))) total += 3;
     else if (title.includes(t)) total += 2;
-    else if (rest.includes(t)) total += 1;
+    else if (t !== "uh" && rest.includes(t)) total += 1;
+    else if (t === "uh" && (link.tags || "").toLowerCase().includes(t)) total += 1;
     else return 0;
   }
   return total;
@@ -147,6 +191,7 @@ function renderItem(link) {
   icon.className = "favicon";
   icon.alt = "";
   icon.src = faviconUrl(link.url);
+  icon.addEventListener("error", () => { icon.src = "icons/icon16.png"; });
 
   const text = document.createElement("div");
   text.className = "text";
@@ -166,7 +211,14 @@ function renderItem(link) {
   pin.setAttribute("aria-label", `${pin.title} ${link.title}`);
   pin.dataset.action = "pin";
 
-  // Delete button only shows up in edit mode (handled in the CSS).
+  // Edit and delete buttons only show up in edit mode (handled in the CSS).
+  const edit = document.createElement("button");
+  edit.className = "item-btn edit-btn";
+  edit.textContent = "✎";
+  edit.title = "Edit";
+  edit.setAttribute("aria-label", `Edit ${link.title}`);
+  edit.dataset.action = "edit";
+
   const del = document.createElement("button");
   del.className = "item-btn delete-btn";
   del.textContent = "✕";
@@ -174,7 +226,7 @@ function renderItem(link) {
   del.setAttribute("aria-label", `Remove ${link.title}`);
   del.dataset.action = "delete";
 
-  li.append(handle, icon, text, pin, del);
+  li.append(handle, icon, text, pin, edit, del);
   return li;
 }
 
@@ -192,7 +244,10 @@ function render() {
   els.allHeading.textContent = query ? `Results (${rest.length})` : "All links";
   els.allHeading.parentElement.hidden = !query && rest.length === 0 && !draggedId;
   els.empty.hidden = !(query && rest.length === 0);
-  els.hint.textContent = query ? "↑↓ to move · Enter to open" : "Drag to reorder · ★ to pin";
+  els.hint.textContent = planOpen
+    ? "Personal checklist · confirm with your advisor"
+    : query ? "↑↓ to move · Enter to open" : "Drag to reorder · ★ to pin";
+  els.undo.hidden = !lastDeleted || planOpen;
 
   // Make sure the highlighted result is still in range after the list changes.
   const items = allItems();
@@ -217,11 +272,47 @@ async function togglePin(id) {
   render();
 }
 
-// Removes a link from the list completely.
+// Removes a link and keeps it around so Undo can put it back.
 async function removeLink(id) {
+  const index = links.findIndex((l) => l.id === id);
+  if (index === -1) return;
+  lastDeleted = { link: links[index], index };
   links = links.filter((l) => l.id !== id);
   await save();
   render();
+}
+
+async function undoDelete() {
+  if (!lastDeleted) return;
+  const { link, index } = lastDeleted;
+  lastDeleted = null;
+  if (!links.some((l) => l.id === link.id)) links.splice(Math.min(index, links.length), 0, link);
+  await save();
+  render();
+}
+
+function startEdit(id) {
+  const link = links.find((l) => l.id === id);
+  if (!link) return;
+  editingId = id;
+  els.addForm.hidden = false;
+  els.toggleAdd.setAttribute("aria-expanded", "true");
+  els.addTitle.value = link.title;
+  els.addUrl.value = link.url;
+  els.addTags.value = link.tags || "";
+  els.addPinned.checked = Boolean(link.pinned);
+  els.addSubmit.textContent = "Save link";
+  els.addError.hidden = true;
+  els.addTitle.focus();
+}
+
+function closeForm() {
+  editingId = null;
+  els.addForm.reset();
+  els.addForm.hidden = true;
+  els.toggleAdd.setAttribute("aria-expanded", "false");
+  els.addSubmit.textContent = "Add link";
+  els.addError.hidden = true;
 }
 
 // Moves a link to a new spot after a drag and drop.
@@ -283,6 +374,7 @@ document.querySelector("main").addEventListener("click", (e) => {
   const id = item.dataset.id;
   const action = e.target.closest("[data-action]")?.dataset.action;
   if (action === "pin") return togglePin(id);
+  if (action === "edit") return startEdit(id);
   if (action === "delete") return removeLink(id);
   const link = links.find((l) => l.id === id);
   if (link) openLink(link, { background: e.ctrlKey || e.metaKey });
@@ -355,11 +447,17 @@ for (const list of [els.pinnedList, els.allList]) {
 
 // The + button opens and closes the add link form.
 els.toggleAdd.addEventListener("click", () => {
-  const open = els.addForm.hidden;
-  els.addForm.hidden = !open;
-  els.toggleAdd.setAttribute("aria-expanded", String(open));
+  if (!els.addForm.hidden) {
+    closeForm();
+    els.search.focus();
+    return;
+  }
+  editingId = null;
+  els.addForm.hidden = false;
+  els.toggleAdd.setAttribute("aria-expanded", "true");
+  els.addSubmit.textContent = "Add link";
   els.addError.hidden = true;
-  if (open) els.addTitle.focus(); else els.search.focus();
+  els.addTitle.focus();
 });
 
 // The pencil button turns edit mode on and off, which shows the delete buttons and reset option.
@@ -378,15 +476,23 @@ els.addForm.addEventListener("submit", async (e) => {
   const url = normalizeUrl(els.addUrl.value);
   if (!title) return showAddError("Give the link a name.");
   if (!url) return showAddError("That doesn't look like a valid web address.");
-  if (links.some((l) => l.url === url)) return showAddError("That link is already in your list.");
+  if (links.some((l) => l.url === url && l.id !== editingId)) return showAddError("That link is already in your list.");
 
-  // Using the current time as the id makes sure every custom link gets a unique one.
-  const link = { id: `custom-${Date.now()}`, title, url, tags: "", pinned: els.addPinned.checked };
-  links.push(link);
+  const tags = els.addTags.value.trim();
+  if (editingId) {
+    const link = links.find((l) => l.id === editingId);
+    if (link) {
+      link.title = title;
+      link.url = url;
+      link.tags = tags;
+      link.pinned = els.addPinned.checked;
+    }
+  } else {
+    // Using the current time as the id makes sure every custom link gets a unique one.
+    links.push({ id: `custom-${Date.now()}`, title, url, tags, pinned: els.addPinned.checked });
+  }
   await save();
-  els.addForm.reset();
-  els.addForm.hidden = true;
-  els.toggleAdd.setAttribute("aria-expanded", "false");
+  closeForm();
   render();
   els.search.focus();
 });
@@ -407,16 +513,180 @@ els.reset.addEventListener("click", async () => {
 
 // If the links change somewhere else (another window or another device), update this popup too.
 // Skipped during a drag so the list doesn't jump around under the mouse.
+els.undo.addEventListener("click", () => undoDelete());
+
+function fillSelect(select, options, value) {
+  select.replaceChildren(...options.map((opt) => {
+    const el = document.createElement("option");
+    el.value = opt.id;
+    el.textContent = opt.label || opt.id;
+    return el;
+  }));
+  select.value = value;
+}
+
+// Adds major links once for the current major and catalog year.
+// Later deletes stay deleted. Changing the year updates the catalog and map links.
+async function applyMajorLinks() {
+  const seed = `${profile.major}:${profile.catalogYear}`;
+  const extras = majorLinks(profile.major, profile.catalogYear);
+  let changed = false;
+  for (const extra of extras) {
+    const existing = links.find((l) => l.id === extra.id);
+    if (existing) {
+      if (existing.url !== extra.url || existing.title !== extra.title) {
+        existing.url = extra.url;
+        existing.title = extra.title;
+        existing.tags = extra.tags;
+        changed = true;
+      }
+    } else if (profile.seeded !== seed && !links.some((l) => l.url === extra.url)) {
+      links.push({ ...extra });
+      changed = true;
+    }
+  }
+  if (profile.seeded !== seed) {
+    profile.seeded = seed;
+    await saveProfile();
+  }
+  if (changed) await save();
+}
+
+function setPlanOpen(open) {
+  planOpen = open;
+  els.planView.hidden = !open;
+  els.content.hidden = open;
+  els.searchWrap.hidden = open;
+  els.togglePlan.setAttribute("aria-pressed", String(open));
+  if (open) {
+    closeForm();
+    renderPlan();
+  } else {
+    els.search.focus();
+  }
+  render();
+}
+
+function renderPlan() {
+  const cs = profile.major === "cs";
+  els.yearWrap.hidden = !cs;
+  els.clearChecks.hidden = !cs;
+  els.planNote.textContent = cs
+    ? "This checklist follows the NSM Computer Science form and saves with your Chrome account. It does not read your transcript. Use My Degree Planner and your advisor for official progress."
+    : "Pick Computer Science to open that degree checklist. For any major, My Degree Planner in myUH shows completed and remaining courses.";
+
+  const extras = majorLinks(profile.major, profile.catalogYear);
+  els.planLinks.replaceChildren(...extras.map((link) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "plan-link";
+    btn.textContent = link.title;
+    btn.addEventListener("click", () => openLink(link));
+    return btn;
+  }));
+
+  els.checklist.replaceChildren();
+  if (!cs) return;
+
+  const progress = checklistProgress(checks);
+  const summary = document.createElement("p");
+  summary.className = "plan-progress";
+  summary.textContent = `${progress.done} of ${progress.total} checklist items marked`;
+  els.checklist.append(summary);
+
+  for (const group of CS_CHECKLIST) {
+    const section = document.createElement("section");
+    section.className = "check-group";
+    const heading = document.createElement("h2");
+    heading.textContent = group.title;
+    section.append(heading);
+    if (group.note) {
+      const note = document.createElement("p");
+      note.className = "plan-note";
+      note.textContent = group.note;
+      section.append(note);
+    }
+    for (const item of [...(group.items || []), ...(group.slots || [])]) {
+      section.append(checkRow(item.id, item.label));
+    }
+    for (const choice of group.choices || []) {
+      const label = document.createElement("p");
+      label.className = "choice-label";
+      label.textContent = choice.label;
+      section.append(label);
+      for (const option of choice.options) section.append(checkRow(option.id, option.label));
+    }
+    els.checklist.append(section);
+  }
+}
+
+function checkRow(id, label) {
+  const row = document.createElement("label");
+  row.className = "check-row";
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.checked = Boolean(checks[id]);
+  box.addEventListener("change", async () => {
+    if (box.checked) checks[id] = true;
+    else delete checks[id];
+    await saveProfile();
+    const progress = checklistProgress(checks);
+    const summary = els.checklist.querySelector(".plan-progress");
+    if (summary) summary.textContent = `${progress.done} of ${progress.total} checklist items marked`;
+  });
+  const text = document.createElement("span");
+  text.textContent = label;
+  row.append(box, text);
+  return row;
+}
+
+els.togglePlan.addEventListener("click", () => setPlanOpen(!planOpen));
+
+els.majorSelect.addEventListener("change", async () => {
+  profile.major = els.majorSelect.value === "cs" ? "cs" : "general";
+  await saveProfile();
+  await applyMajorLinks();
+  renderPlan();
+  render();
+});
+
+els.yearSelect.addEventListener("change", async () => {
+  profile.catalogYear = els.yearSelect.value;
+  await saveProfile();
+  await applyMajorLinks();
+  renderPlan();
+  render();
+});
+
+els.clearChecks.addEventListener("click", async () => {
+  checks = {};
+  await saveProfile();
+  renderPlan();
+});
+
 if (hasChromeStorage) {
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "sync" && changes[STORAGE_KEY] && !draggedId) {
+    if (area !== "sync" || draggedId) return;
+    if (changes[STORAGE_KEY]) {
       links = changes[STORAGE_KEY].newValue || structuredClone(DEFAULT_LINKS);
       render();
     }
+    if (changes[PROFILE_KEY]?.newValue) {
+      profile = changes[PROFILE_KEY].newValue;
+      els.majorSelect.value = profile.major;
+      els.yearSelect.value = profile.catalogYear;
+    }
+    if (changes[CHECKS_KEY]) checks = changes[CHECKS_KEY].newValue || {};
+    if (planOpen) renderPlan();
   });
 }
 
-// When the popup opens, load the saved links, draw them, and put the cursor in the search bar.
+// When the popup opens, load saved data, draw the list, and put the cursor in the search bar.
 links = await load();
+await loadProfile();
+fillSelect(els.majorSelect, MAJORS, profile.major);
+fillSelect(els.yearSelect, CATALOG_YEARS, profile.catalogYear);
+els.yearWrap.hidden = profile.major !== "cs";
+await applyMajorLinks();
 render();
 els.search.focus();
