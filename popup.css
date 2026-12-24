@@ -79,7 +79,30 @@ body {
   color: var(--text);
   font-size: 14px;
 }
-#search:focus, .add-form input:focus { outline: none; border-color: var(--uh-red); box-shadow: 0 0 0 3px var(--focus); }
+#search:focus, .add-form input:focus, .major-bar select:focus { outline: none; border-color: var(--uh-red); box-shadow: 0 0 0 3px var(--focus); }
+
+.major-bar {
+  display: flex;
+  gap: 8px;
+  padding: 0 12px 8px;
+}
+.major-bar label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.major-bar select {
+  width: 100%;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
 
 /* The form for adding a custom link. It only shows after clicking +. */
 .add-form {
@@ -163,9 +186,39 @@ body.searching .handle { visibility: hidden; }
 }
 .item-btn:hover { background: var(--surface); color: var(--text); }
 .pin-btn.pinned { color: var(--star); }
-/* Delete buttons stay hidden until edit mode is turned on. */
-.delete-btn { display: none; color: var(--uh-red); }
-body.editing .delete-btn { display: inline-block; }
+/* Edit and delete buttons stay hidden until edit mode is turned on. */
+.edit-btn, .delete-btn { display: none; }
+.delete-btn { color: var(--uh-red); }
+body.editing .edit-btn, body.editing .delete-btn { display: inline-block; }
+
+.plan-note { margin: 8px 8px 6px; color: var(--muted); font-size: 12px; }
+.plan-links { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px 8px; }
+.plan-link {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.plan-link:hover { border-color: var(--uh-red); }
+.plan-progress { margin: 4px 8px 8px; font-weight: 600; }
+.check-group { padding: 0 4px 6px; }
+.choice-label { margin: 8px 8px 2px; color: var(--muted); font-size: 12px; }
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.check-row:hover { background: var(--hover); }
+.check-row input { margin-top: 2px; }
+#planView { overflow-y: auto; padding: 0 6px 8px; flex: 1; }
+#clearChecks { margin: 4px 8px 8px; }
+.footer-actions { display: flex; gap: 10px; }
 
 .empty { text-align: center; color: var(--muted); padding: 18px 0; margin: 0; }
 

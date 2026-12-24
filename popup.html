@@ -7,30 +7,44 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <!-- Header with the title and the add / edit buttons. -->
+  <!-- Header with the title and the add / edit / degree buttons. -->
   <header class="header">
     <div class="brand">
       <img src="icons/icon32.png" alt="" width="22" height="22">
       <h1>UH QuickLinks</h1>
     </div>
     <div class="header-actions">
+      <button id="togglePlan" class="icon-btn" title="Degree plan" aria-label="Degree plan" aria-pressed="false">☰</button>
       <button id="toggleAdd" class="icon-btn" title="Add a link" aria-label="Add a link" aria-expanded="false">+</button>
       <button id="toggleEdit" class="icon-btn" title="Edit links" aria-label="Edit links" aria-pressed="false">✎</button>
     </div>
   </header>
 
   <!-- Search bar. It gets focused right away so you can just start typing. -->
-  <div class="search-wrap">
+  <div class="search-wrap" id="searchWrap">
     <input id="search" type="search" placeholder="Search links…  (Enter opens top result)" autocomplete="off" spellcheck="false" aria-label="Search links">
   </div>
 
-  <!-- Form for adding a custom link. Hidden until the + button is clicked. -->
+  <!-- Major picker. Computer Science adds degree links and a personal checklist. -->
+  <div class="major-bar" id="majorBar">
+    <label>
+      Major
+      <select id="majorSelect" aria-label="Major"></select>
+    </label>
+    <label id="yearWrap" hidden>
+      Catalog
+      <select id="yearSelect" aria-label="Catalog year"></select>
+    </label>
+  </div>
+
+  <!-- Form for adding or editing a link. Hidden until the + or edit button is clicked. -->
   <form id="addForm" class="add-form" hidden>
     <input id="addTitle" type="text" placeholder="Name (e.g. COSC 3380 Canvas)" required maxlength="60">
     <input id="addUrl" type="text" placeholder="URL (e.g. canvas.uh.edu/courses/123)" required>
+    <input id="addTags" type="text" placeholder="Search words (optional)" maxlength="80">
     <div class="add-row">
       <label class="pin-check"><input id="addPinned" type="checkbox"> Pin it</label>
-      <button type="submit" class="primary">Add link</button>
+      <button type="submit" class="primary" id="addSubmit">Add link</button>
     </div>
     <p id="addError" class="error" role="alert" hidden></p>
   </form>
@@ -48,13 +62,24 @@
     <p id="empty" class="empty" hidden>No links match your search.</p>
   </main>
 
-  <!-- Footer with a quick hint and the reset button (only shows in edit mode). -->
+  <!-- Personal degree checklist. Official progress stays in My Degree Planner. -->
+  <main id="planView" hidden>
+    <p id="planNote" class="plan-note"></p>
+    <div id="planLinks" class="plan-links"></div>
+    <div id="checklist"></div>
+    <button id="clearChecks" class="link-btn" type="button" hidden>Clear checklist</button>
+  </main>
+
+  <!-- Footer with a quick hint, undo, and the reset button (only shows in edit mode). -->
   <footer class="footer">
     <span id="hint">Drag to reorder · ★ to pin</span>
-    <button id="reset" class="link-btn" hidden>Reset to defaults</button>
+    <span class="footer-actions">
+      <button id="undo" class="link-btn" hidden>Undo delete</button>
+      <button id="reset" class="link-btn" hidden>Reset to defaults</button>
+    </span>
   </footer>
 
-  <!-- popup.js is a module so it can import the default links from links.js. -->
+  <!-- popup.js is a module so it can import the default links and degree data. -->
   <script type="module" src="popup.js"></script>
 </body>
 </html>
