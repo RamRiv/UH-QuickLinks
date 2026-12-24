@@ -18,7 +18,7 @@ UH QuickLinks is a Chrome extension I made that puts all the main University of 
 1. Download or clone this repo.
 2. Go to `chrome://extensions` in Chrome.
 3. Turn on Developer mode in the top right.
-4. Click Load unpacked and pick the `uh-quicklinks` folder.
+4. Click Load unpacked and pick the `UH-QuickLinks` folder (the folder that contains `manifest.json`).
 5. Pin it from the puzzle piece icon in the toolbar so it's always there.
 
 ## Files
@@ -28,7 +28,7 @@ UH QuickLinks is a Chrome extension I made that puts all the main University of 
 - `popup.css` is all the styling (UH red, plus dark mode).
 - `popup.js` handles the search, pinning, drag and drop, adding/removing links, and saving.
 - `links.js` is the default list of UH links.
-- `icons/` has the extension icons.
+- `icons/` has the extension icons: `icon16.png`, `icon32.png`, `icon48.png`, and `icon128.png`.
 
 ## Changing the default links
 
