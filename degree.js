@@ -1,8 +1,8 @@
-// Major-specific degree helpers. Checklists are built from the 2026-2027 UH
-// undergraduate catalog. They are a personal tracker, not an official audit.
+// Major and minor degree helpers. Checklists come from the selected UH
+// undergraduate catalog year. They are a personal tracker, not an official audit.
 // My Degree Planner and an advisor stay the official sources.
 
-import { PROGRAMS } from "./degree-data.js";
+import { MINORS, PROGRAMS } from "./degree-data.js";
 
 export const CATALOG_YEARS = [
   {
@@ -31,8 +31,14 @@ export const MAJORS = [
   })),
 ];
 
+export const MINOR_OPTIONS = [
+  { id: "none", label: "No minor" },
+  ...MINORS.map((minor) => ({ id: minor.id, label: minor.label })),
+];
+
 const PLANNER_URL = "https://www.uh.edu/one-stop/courses-enrollment/my-degree-planner/";
 const ADVISEMENT_URL = "https://www.uh.edu/one-stop/courses-enrollment/the-new-myuh/info-for-students/academic-advisement-report/";
+const DEFAULT_CS_DEPARTMENT = "https://uh.edu/nsm/computer-science/";
 
 const CS_MAPS = {
   "2026-2027": "https://www.uh.edu/retention-graduation-initiatives/uhin4/maps/_maps-documents/2026-2027/nsm/nsm_computer-science-bs-2026-2027.pdf",
@@ -40,10 +46,13 @@ const CS_MAPS = {
   "2024-2025": "https://www.uh.edu/retention-graduation-initiatives/uhin4/maps/_maps-documents/2024-205/nsm-computer-science-bs-2024-2025.pdf",
 };
 
-// Older saves used "cs" for Computer Science.
 export function normalizeMajor(major) {
   if (major === "cs") return "computer-science-b-s";
   return MAJORS.some((item) => item.id === major) ? major : "general";
+}
+
+export function normalizeMinor(minor) {
+  return MINOR_OPTIONS.some((item) => item.id === minor) ? minor : "none";
 }
 
 export function programFor(major) {
@@ -51,37 +60,84 @@ export function programFor(major) {
   return PROGRAMS.find((program) => program.id === id) || null;
 }
 
-export function catalogUrl(major, catalogYear) {
-  const program = programFor(major);
-  if (!program) return "https://publications.uh.edu/index.php?catoid=63";
-  return program.catalogs[catalogYear] || program.catalogs["2026-2027"];
+export function minorFor(minor) {
+  const id = normalizeMinor(minor);
+  return MINORS.find((item) => item.id === id) || null;
 }
 
-// Links added when a student picks a major. Catalog URLs follow the selected year when that page exists.
-export function majorLinks(major, catalogYear) {
+function yearGroups(record, catalogYear) {
+  if (!record) return { groups: [], year: catalogYear, fallback: false };
+  if (record.years?.[catalogYear]) return { groups: record.years[catalogYear], year: catalogYear, fallback: false };
+  const fallbackYear = CATALOG_YEARS.find((year) => record.years?.[year.id])?.id || "2026-2027";
+  return { groups: record.years?.[fallbackYear] || [], year: fallbackYear, fallback: true };
+}
+
+export function catalogUrl(record, catalogYear) {
+  if (!record) return "https://publications.uh.edu/index.php?catoid=63";
+  return record.catalogs[catalogYear] || record.catalogs["2026-2027"] || Object.values(record.catalogs)[0];
+}
+
+export function checklistSource(major, catalogYear, minor) {
+  const program = programFor(major);
+  const chosenMinor = minorFor(minor);
+  return {
+    major: yearGroups(program, catalogYear),
+    minor: chosenMinor ? yearGroups(chosenMinor, catalogYear) : null,
+  };
+}
+
+// Links added when a student picks a major or minor. Catalog URLs follow the selected year when that page exists.
+export function majorLinks(major, catalogYear, minor) {
   const shared = [
     { id: "degree-planner", title: "My Degree Planner", url: PLANNER_URL, tags: "degree plan audit progress graduation myuh", pinned: false },
     { id: "advisement", title: "Advisement Report", url: ADVISEMENT_URL, tags: "degree progress audit transcript requirements", pinned: false },
   ];
   const program = programFor(major);
-  if (!program) return shared;
+  const chosenMinor = minorFor(minor);
+  if (!program && !chosenMinor) return shared;
 
   const year = CATALOG_YEARS.find((item) => item.id === catalogYear) || CATALOG_YEARS[0];
-  const links = [
-    { id: "major-catalog", title: `${program.label} catalog`, url: catalogUrl(program.id, year.id), tags: "catalog degree requirements major", pinned: false },
-    { id: "uh-core", title: `UH Core ${year.id}`, url: year.coreUrl, tags: "core curriculum catalog requirements", pinned: false },
-  ];
-  if (program.id === "computer-science-b-s") {
-    links.unshift(
-      { id: "cs-program", title: "B.S. Computer Science", url: "https://www.uh.edu/nsm/computer-science/undergraduate/programs/bs-cs/", tags: "major degree plan cosc", pinned: false },
-      { id: "cs-advising", title: "CS Advising", url: "https://www.uh.edu/nsm/computer-science/undergraduate/advising/", tags: "advisor advising cosc appointment", pinned: false },
+  const links = [];
+  if (program) {
+    links.push(
+      { id: "major-catalog", title: `${program.label} catalog`, url: catalogUrl(program, year.id), tags: "catalog degree requirements major", pinned: false },
+      { id: "uh-core", title: `UH Core ${year.id}`, url: year.coreUrl, tags: "core curriculum catalog requirements", pinned: false },
     );
-    const mapUrl = CS_MAPS[year.id];
-    if (mapUrl) {
-      links.push({ id: "cs-map", title: `CS Academic Map ${year.id}`, url: mapUrl, tags: "uhin4 map degree plan semester", pinned: false });
+    const department = program.departments?.[year.id] || program.departments?.["2026-2027"];
+    if (department?.url) {
+      links.push({
+        id: "major-department",
+        title: department.title,
+        url: department.url,
+        tags: "department college major advising",
+        pinned: false,
+      });
+    }
+    if (program.id === "computer-science-b-s") {
+      links.unshift(
+        { id: "cs-program", title: "B.S. Computer Science", url: "https://www.uh.edu/nsm/computer-science/undergraduate/programs/bs-cs/", tags: "major degree plan cosc", pinned: false },
+        { id: "cs-advising", title: "CS Advising", url: "https://www.uh.edu/nsm/computer-science/undergraduate/advising/", tags: "advisor advising cosc appointment", pinned: false },
+      );
+      const mapUrl = CS_MAPS[year.id];
+      if (mapUrl) {
+        links.push({ id: "cs-map", title: `CS Academic Map ${year.id}`, url: mapUrl, tags: "uhin4 map degree plan semester", pinned: false });
+      }
     }
   }
+  if (chosenMinor) {
+    links.push({
+      id: "minor-catalog",
+      title: `${chosenMinor.label} catalog`,
+      url: catalogUrl(chosenMinor, year.id),
+      tags: "catalog minor requirements",
+      pinned: false,
+    });
+  }
   return [...links, ...shared];
+}
+
+export function isStockCsDepartment(link) {
+  return link?.id === "cs" && link.url === DEFAULT_CS_DEPARTMENT;
 }
 
 function isAdvisory(label) {
@@ -91,8 +147,7 @@ function isAdvisory(label) {
   return /^(students|all |for the|consult |psychology majors|the )/i.test(label) || label.length > 130;
 }
 
-export function checklistFor(major) {
-  const groups = programFor(major)?.groups || [];
+function cleanGroups(groups, prefix) {
   return groups.map((group) => {
     const notes = [...(group.notes || [])];
     const items = [];
@@ -100,9 +155,16 @@ export function checklistFor(major) {
       if (isAdvisory(item.label)) notes.push(item.label);
       else items.push(item);
     }
-    return { ...group, items, notes };
+    return { ...group, title: prefix ? `${prefix}: ${group.title}` : group.title, items, notes };
   }).filter((group) => (group.items || []).length || (group.slots || []).length || (group.choices || []).length || (group.notes || []).length)
     .sort((a, b) => groupRank(a.title) - groupRank(b.title));
+}
+
+export function checklistFor(major, catalogYear, minor) {
+  const source = checklistSource(major, catalogYear, minor);
+  const groups = cleanGroups(source.major.groups, "");
+  if (source.minor) groups.push(...cleanGroups(source.minor.groups, "Minor"));
+  return groups;
 }
 
 function groupRank(title) {

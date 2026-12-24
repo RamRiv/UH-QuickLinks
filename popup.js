@@ -1,5 +1,5 @@
 import { DEFAULT_LINKS } from "./links.js";
-import { CATALOG_YEARS, MAJORS, checklistFor, checklistProgress, majorLinks, migrateChecks, normalizeMajor } from "./degree.js";
+import { CATALOG_YEARS, MAJORS, MINOR_OPTIONS, checklistFor, checklistProgress, checklistSource, isStockCsDepartment, majorLinks, migrateChecks, normalizeMajor, normalizeMinor } from "./degree.js";
 
 // Keys for saving links, the major choice, and checklist marks in chrome storage.
 const STORAGE_KEY = "links";
@@ -34,6 +34,10 @@ const els = {
   majorFilter: $("majorFilter"),
   majorResults: $("majorResults"),
   majorSelect: $("majorSelect"),
+  minorFilter: $("minorFilter"),
+  minorResults: $("minorResults"),
+  minorSelect: $("minorSelect"),
+  saveStatus: $("saveStatus"),
   planTools: $("planTools"),
   planFilter: $("planFilter"),
   hideDone: $("hideDone"),
@@ -54,8 +58,9 @@ let links = [];        // The full list of links in the order the user wants the
 let query = "";        // What the user typed in the search bar (lowercase).
 let activeIndex = 0;   // Which search result is highlighted for the arrow keys.
 let draggedId = null;  // The id of the link being dragged, or null if nothing is.
-let profile = { major: "general", catalogYear: "2026-2027", seeded: "" };
+let profile = { major: "general", minor: "none", catalogYear: "2026-2027", seeded: "" };
 let majorQuery = "";
+let minorQuery = "";
 let planQuery = "";
 let hideMarked = false;
 let checks = {};       // Checklist item ids the student has marked done.
@@ -65,6 +70,7 @@ let planOpen = false;
 
 // Checks if chrome storage exists. It won't if popup.html is opened as a normal page for testing.
 const hasChromeStorage = typeof chrome !== "undefined" && chrome.storage?.sync;
+const hasLocalStorage = typeof chrome !== "undefined" && chrome.storage?.local;
 
 // Loads the saved links from chrome storage.
 // If nothing is saved yet, it just starts with a copy of the default UH links.
@@ -77,8 +83,24 @@ async function load() {
 }
 
 // Saves the current links list so pins and order stick after the popup closes.
+function showSaveError(message) {
+  els.saveStatus.hidden = false;
+  els.saveStatus.textContent = message;
+}
+
+function clearSaveError() {
+  els.saveStatus.hidden = true;
+  els.saveStatus.textContent = "";
+}
+
 async function save() {
-  if (hasChromeStorage) await chrome.storage.sync.set({ [STORAGE_KEY]: links });
+  if (!hasChromeStorage) return;
+  try {
+    await chrome.storage.sync.set({ [STORAGE_KEY]: links });
+    clearSaveError();
+  } catch {
+    showSaveError("Could not save links. Chrome sync may be full.");
+  }
 }
 
 async function loadProfile() {
@@ -87,20 +109,51 @@ async function loadProfile() {
   if (data[PROFILE_KEY] && typeof data[PROFILE_KEY] === "object") {
     profile = {
       major: normalizeMajor(data[PROFILE_KEY].major),
+      minor: normalizeMinor(data[PROFILE_KEY].minor),
       catalogYear: CATALOG_YEARS.some((y) => y.id === data[PROFILE_KEY].catalogYear)
         ? data[PROFILE_KEY].catalogYear
         : "2026-2027",
       seeded: typeof data[PROFILE_KEY].seeded === "string" ? data[PROFILE_KEY].seeded : "",
     };
   }
-  if (data[CHECKS_KEY] && typeof data[CHECKS_KEY] === "object") {
-    checks = migrateChecks(data[CHECKS_KEY], data[PROFILE_KEY]?.major || profile.major);
+  let savedChecks = null;
+  if (hasLocalStorage) {
+    const local = await chrome.storage.local.get(CHECKS_KEY);
+    if (local[CHECKS_KEY] && typeof local[CHECKS_KEY] === "object") savedChecks = local[CHECKS_KEY];
   }
+  if (!savedChecks && data[CHECKS_KEY] && typeof data[CHECKS_KEY] === "object") savedChecks = data[CHECKS_KEY];
+  if (savedChecks) checks = migrateChecks(savedChecks, data[PROFILE_KEY]?.major || profile.major);
 }
 
 async function saveProfile() {
   if (hasChromeStorage) {
-    await chrome.storage.sync.set({ [PROFILE_KEY]: profile, [CHECKS_KEY]: checks });
+    try {
+      await chrome.storage.sync.set({ [PROFILE_KEY]: profile });
+    } catch {
+      showSaveError("Could not save the major choice. Chrome sync may be full.");
+      return;
+    }
+  }
+  if (hasLocalStorage) {
+    try {
+      await chrome.storage.local.set({ [CHECKS_KEY]: checks });
+    } catch {
+      showSaveError("Could not save checklist marks on this computer.");
+      return;
+    }
+  }
+  if (hasChromeStorage) {
+    const packed = JSON.stringify(checks);
+    if (packed.length < 7500) {
+      try {
+        await chrome.storage.sync.set({ [CHECKS_KEY]: checks });
+        clearSaveError();
+      } catch {
+        showSaveError("Checklist marks are saved on this computer. Chrome sync is full.");
+      }
+    } else {
+      showSaveError("Checklist marks are saved on this computer. The list is too large for Chrome sync.");
+    }
   }
 }
 
@@ -618,11 +671,70 @@ async function chooseMajor(majorId) {
   render();
 }
 
+function fillMinors(value) {
+  const query = minorQuery.trim().toLowerCase();
+  const selected = MINOR_OPTIONS.find((minor) => minor.id === value) || MINOR_OPTIONS[0];
+  const matches = MINOR_OPTIONS.filter((minor) => {
+    if (minor.id === "none" || minor.id === selected.id) return true;
+    if (!query) return true;
+    return minor.label.toLowerCase().includes(query);
+  });
+  els.minorSelect.replaceChildren(...matches.map((minor) => {
+    const option = document.createElement("option");
+    option.value = minor.id;
+    option.textContent = minor.label;
+    return option;
+  }));
+  els.minorSelect.value = selected.id;
+  if (!query) {
+    els.minorResults.hidden = true;
+    els.minorResults.replaceChildren();
+    return;
+  }
+  const hits = matches.filter((minor) => minor.id !== "none");
+  els.minorResults.hidden = false;
+  if (!hits.length) {
+    const empty = document.createElement("li");
+    empty.className = "major-empty";
+    empty.textContent = "No minors match.";
+    els.minorResults.replaceChildren(empty);
+    return;
+  }
+  els.minorResults.replaceChildren(...hits.slice(0, 8).map((minor) => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = minor.label;
+    button.addEventListener("click", () => chooseMinor(minor.id));
+    item.append(button);
+    return item;
+  }));
+}
+
+async function chooseMinor(minorId) {
+  profile.minor = normalizeMinor(minorId);
+  minorQuery = "";
+  els.minorFilter.value = "";
+  fillMinors(profile.minor);
+  await saveProfile();
+  await applyMajorLinks();
+  renderPlan();
+  render();
+}
+
 // Adds major links once for the current major and catalog year.
 // Later deletes stay deleted. Changing the year updates the catalog and map links.
 async function applyMajorLinks() {
-  const seed = `${profile.major}:${profile.catalogYear}`;
-  const extras = majorLinks(profile.major, profile.catalogYear);
+  const seed = `${profile.major}:${profile.minor}:${profile.catalogYear}`;
+  const extras = majorLinks(profile.major, profile.catalogYear, profile.minor);
+  const stockCs = links.find((link) => isStockCsDepartment(link));
+  if (stockCs && profile.major !== "computer-science-b-s") {
+    links = links.filter((link) => link !== stockCs);
+    await save();
+  } else if (stockCs && profile.major === "computer-science-b-s") {
+    links = links.filter((link) => link !== stockCs);
+    await save();
+  }
   let changed = false;
   for (const extra of extras) {
     const existing = links.find((l) => l.id === extra.id);
@@ -661,7 +773,7 @@ function setPlanOpen(open) {
 }
 
 function currentChecklist() {
-  return checklistFor(profile.major);
+  return checklistFor(profile.major, profile.catalogYear, profile.minor);
 }
 
 function updateProgress() {
@@ -680,16 +792,18 @@ function rowVisible(id, label) {
 }
 
 function renderPlan() {
-  const program = profile.major !== "general";
+  const program = profile.major !== "general" || profile.minor !== "none";
   els.yearWrap.hidden = !program;
   els.clearChecks.hidden = !program;
   els.planTools.hidden = !program;
   els.planProgress.hidden = !program;
+  const source = checklistSource(profile.major, profile.catalogYear, profile.minor);
+  const fallback = source.major.fallback || source.minor?.fallback;
   els.planNote.textContent = program
-    ? "Unofficial checklist from the 2026-2027 catalog, saved in Chrome. It does not read your transcript. If your catalog year is different, open that year’s catalog page. My Degree Planner and your advisor stay official."
+    ? `Unofficial checklist from the ${fallback ? source.major.year : profile.catalogYear} catalog, saved in Chrome. It does not read your transcript. My Degree Planner and your advisor stay official.${fallback ? " This major or minor has no page for the selected year, so the checklist uses the nearest catalog year on file." : ""}`
     : "Pick your major to open its catalog checklist. For any major, My Degree Planner in myUH shows completed and remaining courses.";
 
-  const extras = majorLinks(profile.major, profile.catalogYear);
+  const extras = majorLinks(profile.major, profile.catalogYear, profile.minor);
   els.planLinks.replaceChildren(...extras.map((link) => {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -771,6 +885,13 @@ els.majorFilter.addEventListener("input", () => {
 
 els.majorSelect.addEventListener("change", () => chooseMajor(els.majorSelect.value));
 
+els.minorFilter.addEventListener("input", () => {
+  minorQuery = els.minorFilter.value;
+  fillMinors(profile.minor);
+});
+
+els.minorSelect.addEventListener("change", () => chooseMinor(els.minorSelect.value));
+
 els.planFilter.addEventListener("input", () => {
   planQuery = els.planFilter.value.trim().toLowerCase();
   renderPlan();
@@ -790,9 +911,10 @@ els.yearSelect.addEventListener("change", async () => {
 });
 
 els.clearChecks.addEventListener("click", async () => {
-  const prefix = `${profile.major}-`;
+  const prefixes = [`${profile.major}-`];
+  if (profile.minor !== "none") prefixes.push(`${profile.minor}-`);
   for (const id of Object.keys(checks)) {
-    if (id.startsWith(prefix)) delete checks[id];
+    if (prefixes.some((prefix) => id.startsWith(prefix))) delete checks[id];
   }
   await saveProfile();
   renderPlan();
@@ -800,18 +922,22 @@ els.clearChecks.addEventListener("click", async () => {
 
 if (hasChromeStorage) {
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== "sync" || draggedId) return;
-    if (changes[STORAGE_KEY]) {
-      links = changes[STORAGE_KEY].newValue || structuredClone(DEFAULT_LINKS);
-      render();
+    if (draggedId) return;
+    if (area === "sync") {
+      if (changes[STORAGE_KEY]) {
+        links = changes[STORAGE_KEY].newValue || structuredClone(DEFAULT_LINKS);
+        render();
+      }
+      if (changes[PROFILE_KEY]?.newValue) {
+        profile = changes[PROFILE_KEY].newValue;
+        profile.major = normalizeMajor(profile.major);
+        profile.minor = normalizeMinor(profile.minor);
+        fillMajors(profile.major);
+        fillMinors(profile.minor);
+        els.yearSelect.value = profile.catalogYear;
+      }
     }
-    if (changes[PROFILE_KEY]?.newValue) {
-      profile = changes[PROFILE_KEY].newValue;
-      profile.major = normalizeMajor(profile.major);
-      fillMajors(profile.major);
-      els.yearSelect.value = profile.catalogYear;
-    }
-    if (changes[CHECKS_KEY]) checks = changes[CHECKS_KEY].newValue || {};
+    if (area === "local" && changes[CHECKS_KEY]) checks = changes[CHECKS_KEY].newValue || {};
     if (planOpen) renderPlan();
   });
 }
@@ -820,8 +946,9 @@ if (hasChromeStorage) {
 links = await load();
 await loadProfile();
 fillMajors(profile.major);
+fillMinors(profile.minor);
 fillSelect(els.yearSelect, CATALOG_YEARS, profile.catalogYear);
-els.yearWrap.hidden = profile.major === "general";
+els.yearWrap.hidden = profile.major === "general" && profile.minor === "none";
 await applyMajorLinks();
 render();
 els.search.focus();

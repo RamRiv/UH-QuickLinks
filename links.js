@@ -13,7 +13,6 @@ export const DEFAULT_LINKS = [
   { id: "library",    title: "UH Libraries",           url: "https://libraries.uh.edu/",             tags: "library books research databases study rooms",        pinned: false },
   { id: "handshake",  title: "Handshake",              url: "https://uh.joinhandshake.com/",         tags: "jobs internships career fair recruiting",              pinned: false },
   { id: "engage",     title: "Get Involved (Engage)",  url: "https://uh.campuslabs.com/engage/",     tags: "orgs organizations clubs events student life",         pinned: false },
-  { id: "cs",         title: "Computer Science Dept.", url: "https://uh.edu/nsm/computer-science/",  tags: "cosc cs department nsm faculty",                       pinned: false },
   { id: "parking",    title: "Parking",                url: "https://www.uh.edu/parking/",           tags: "permit parking transportation shuttle",                pinned: false },
   { id: "rec",        title: "Campus Recreation",      url: "https://www.uh.edu/recreation/",        tags: "gym rec center fitness intramurals",                   pinned: false },
   { id: "uh",         title: "UH Homepage",            url: "https://www.uh.edu/",                   tags: "university of houston home main",                      pinned: false }
