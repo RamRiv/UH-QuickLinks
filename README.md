@@ -10,7 +10,7 @@ UH QuickLinks is a Chrome extension I made that puts all the main University of 
 - Drag links around to put them in whatever order you want. Dragging a link into the Pinned section pins it too.
 - Add your own links with the + button, like a specific Canvas course or a club website. You can add search words too.
 - The pencil button turns on edit mode, where you can edit or delete links, undo a delete, or reset back to the default list.
-- Pick your major. Each undergraduate major adds its catalog page and a personal checklist from the 2026-2027 catalog. You can filter the major list, hide marked courses, and filter the checklist.
+- Pick your major and optional minor. Each one adds its catalog page and a personal checklist for the selected catalog year. You can filter the lists, hide marked courses, and filter the checklist.
 - Everything saves to your Chrome account, so it carries over to other computers.
 - Alt+Shift+U opens it without clicking.
 
@@ -30,7 +30,7 @@ UH QuickLinks is a Chrome extension I made that puts all the main University of 
 - `popup.js` handles the search, pinning, drag and drop, adding/removing links, and saving.
 - `links.js` is the default list of UH links.
 - `degree.js` has the major list, catalog-year links, and checklist helpers.
-- `degree-data.js` has the unofficial checklist for each undergraduate major.
+- `degree-data.js` has the unofficial checklist for each undergraduate major and minor, by catalog year.
 - `icons/` has the extension icons: `icon16.png`, `icon32.png`, `icon48.png`, and `icon128.png`.
 
 ## Changing the default links
@@ -45,9 +45,9 @@ The default links are in `links.js`. Each one looks like this:
 
 ## Permissions
 
-It only uses two permissions. `storage` saves your links, major, checklist, and order, and `favicon` shows each site's icon next to its link. It doesn't read any websites or collect any browsing data.
+It only uses two permissions. `storage` saves your links, major, minor, checklist, and order, and `favicon` shows each site's icon next to its link. Checklist marks are kept on this computer, and they also sync when the list fits in Chrome sync. It doesn't read any websites or collect any browsing data.
 
-The major checklists are personal trackers built from the 2026-2027 undergraduate catalog. They do not read your transcript. Catalog rules change by year, track, and college, so My Degree Planner and your advisor are the official sources for degree progress.
+The major and minor checklists are personal trackers built from the selected undergraduate catalog year. They do not read your transcript. My Degree Planner and your advisor are the official sources for degree progress.
 
 ## Built with
 

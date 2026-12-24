@@ -87,6 +87,7 @@ body {
   padding: 0 12px 8px;
   align-items: end;
 }
+.minor-bar { padding-top: 0; }
 .major-bar label {
   display: flex;
   flex-direction: column;
@@ -271,5 +272,6 @@ body.editing .edit-btn, body.editing .delete-btn { display: inline-block; }
   font-size: 11px;
   color: var(--muted);
 }
+.save-status { color: var(--uh-red); }
 .link-btn { border: none; background: none; color: var(--uh-red); font-size: 11px; cursor: pointer; padding: 0; }
 .link-btn:hover { text-decoration: underline; }

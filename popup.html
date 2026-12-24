@@ -38,6 +38,14 @@
       <select id="yearSelect" aria-label="Catalog year"></select>
     </label>
   </div>
+  <div class="major-bar minor-bar" id="minorBar">
+    <label class="major-pick">
+      Minor
+      <input id="minorFilter" type="search" placeholder="Find a minor" autocomplete="off" spellcheck="false" aria-label="Find a minor" aria-controls="minorResults">
+      <ul id="minorResults" class="major-results" hidden></ul>
+      <select id="minorSelect" aria-label="Minor"></select>
+    </label>
+  </div>
 
   <!-- Form for adding or editing a link. Hidden until the + or edit button is clicked. -->
   <form id="addForm" class="add-form" hidden>
@@ -83,6 +91,7 @@
   <!-- Footer with a quick hint, undo, and the reset button (only shows in edit mode). -->
   <footer class="footer">
     <span id="hint">Drag to reorder · ★ to pin</span>
+    <span id="saveStatus" class="save-status" hidden></span>
     <span class="footer-actions">
       <button id="undo" class="link-btn" hidden>Undo delete</button>
       <button id="reset" class="link-btn" hidden>Reset to defaults</button>
