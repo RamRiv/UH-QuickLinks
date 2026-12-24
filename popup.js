@@ -1,5 +1,5 @@
 import { DEFAULT_LINKS } from "./links.js";
-import { CATALOG_YEARS, CS_CHECKLIST, MAJORS, checklistProgress, majorLinks } from "./degree.js";
+import { CATALOG_YEARS, MAJORS, checklistFor, checklistProgress, majorLinks, migrateChecks, normalizeMajor } from "./degree.js";
 
 // Keys for saving links, the major choice, and checklist marks in chrome storage.
 const STORAGE_KEY = "links";
@@ -31,7 +31,15 @@ const els = {
   hint: $("hint"),
   togglePlan: $("togglePlan"),
   searchWrap: $("searchWrap"),
+  majorFilter: $("majorFilter"),
+  majorResults: $("majorResults"),
   majorSelect: $("majorSelect"),
+  planTools: $("planTools"),
+  planFilter: $("planFilter"),
+  hideDone: $("hideDone"),
+  planProgress: $("planProgress"),
+  planProgressText: $("planProgressText"),
+  planProgressBar: $("planProgressBar"),
   yearWrap: $("yearWrap"),
   yearSelect: $("yearSelect"),
   content: $("content"),
@@ -46,7 +54,10 @@ let links = [];        // The full list of links in the order the user wants the
 let query = "";        // What the user typed in the search bar (lowercase).
 let activeIndex = 0;   // Which search result is highlighted for the arrow keys.
 let draggedId = null;  // The id of the link being dragged, or null if nothing is.
-let profile = { major: "general", catalogYear: "2025-2026", seeded: "" };
+let profile = { major: "general", catalogYear: "2026-2027", seeded: "" };
+let majorQuery = "";
+let planQuery = "";
+let hideMarked = false;
 let checks = {};       // Checklist item ids the student has marked done.
 let editingId = null;  // Link id being edited, or null when the form is adding.
 let lastDeleted = null; // The most recently deleted link, so it can be restored.
@@ -75,14 +86,16 @@ async function loadProfile() {
   const data = await chrome.storage.sync.get([PROFILE_KEY, CHECKS_KEY]);
   if (data[PROFILE_KEY] && typeof data[PROFILE_KEY] === "object") {
     profile = {
-      major: data[PROFILE_KEY].major === "cs" ? "cs" : "general",
+      major: normalizeMajor(data[PROFILE_KEY].major),
       catalogYear: CATALOG_YEARS.some((y) => y.id === data[PROFILE_KEY].catalogYear)
         ? data[PROFILE_KEY].catalogYear
-        : "2025-2026",
+        : "2026-2027",
       seeded: typeof data[PROFILE_KEY].seeded === "string" ? data[PROFILE_KEY].seeded : "",
     };
   }
-  if (data[CHECKS_KEY] && typeof data[CHECKS_KEY] === "object") checks = data[CHECKS_KEY];
+  if (data[CHECKS_KEY] && typeof data[CHECKS_KEY] === "object") {
+    checks = migrateChecks(data[CHECKS_KEY], data[PROFILE_KEY]?.major || profile.major);
+  }
 }
 
 async function saveProfile() {
@@ -525,6 +538,86 @@ function fillSelect(select, options, value) {
   select.value = value;
 }
 
+// Groups majors by college and keeps the current major visible while filtering.
+function fillMajors(value) {
+  const query = majorQuery.trim().toLowerCase();
+  const selected = MAJORS.find((major) => major.id === value) || MAJORS[0];
+  const matches = MAJORS.filter((major) => {
+    if (major.id === "general" || major.id === selected.id) return true;
+    if (!query) return true;
+    return `${major.label} ${major.college}`.toLowerCase().includes(query);
+  });
+  const frag = document.createDocumentFragment();
+  const general = matches.find((major) => major.id === "general");
+  if (general) {
+    const option = document.createElement("option");
+    option.value = general.id;
+    option.textContent = general.label;
+    frag.append(option);
+  }
+  const colleges = [];
+  for (const major of matches) {
+    if (major.id === "general") continue;
+    let group = colleges.find((item) => item.name === major.college);
+    if (!group) {
+      group = { name: major.college, majors: [] };
+      colleges.push(group);
+    }
+    group.majors.push(major);
+  }
+  for (const college of colleges) {
+    const group = document.createElement("optgroup");
+    group.label = college.name;
+    for (const major of college.majors) {
+      const option = document.createElement("option");
+      option.value = major.id;
+      option.textContent = major.label;
+      group.append(option);
+    }
+    frag.append(group);
+  }
+  els.majorSelect.replaceChildren(frag);
+  els.majorSelect.value = selected.id;
+  renderMajorResults(matches, query);
+}
+
+function renderMajorResults(matches, query) {
+  if (!query) {
+    els.majorResults.hidden = true;
+    els.majorResults.replaceChildren();
+    return;
+  }
+  const hits = matches.filter((major) => major.id !== "general");
+  els.majorResults.hidden = false;
+  if (!hits.length) {
+    const empty = document.createElement("li");
+    empty.className = "major-empty";
+    empty.textContent = "No majors match.";
+    els.majorResults.replaceChildren(empty);
+    return;
+  }
+  els.majorResults.replaceChildren(...hits.slice(0, 8).map((major) => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = major.label;
+    button.addEventListener("click", () => chooseMajor(major.id));
+    item.append(button);
+    return item;
+  }));
+}
+
+async function chooseMajor(majorId) {
+  profile.major = normalizeMajor(majorId);
+  majorQuery = "";
+  els.majorFilter.value = "";
+  fillMajors(profile.major);
+  await saveProfile();
+  await applyMajorLinks();
+  renderPlan();
+  render();
+}
+
 // Adds major links once for the current major and catalog year.
 // Later deletes stay deleted. Changing the year updates the catalog and map links.
 async function applyMajorLinks() {
@@ -567,13 +660,34 @@ function setPlanOpen(open) {
   render();
 }
 
+function currentChecklist() {
+  return checklistFor(profile.major);
+}
+
+function updateProgress() {
+  const progress = checklistProgress(currentChecklist(), checks);
+  els.planProgressText.textContent = progress.total
+    ? `${progress.done} of ${progress.total} checklist items marked`
+    : "";
+  const pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
+  els.planProgressBar.style.width = `${pct}%`;
+}
+
+function rowVisible(id, label) {
+  if (hideMarked && checks[id]) return false;
+  if (!planQuery) return true;
+  return label.toLowerCase().includes(planQuery);
+}
+
 function renderPlan() {
-  const cs = profile.major === "cs";
-  els.yearWrap.hidden = !cs;
-  els.clearChecks.hidden = !cs;
-  els.planNote.textContent = cs
-    ? "This checklist follows the NSM Computer Science form and saves with your Chrome account. It does not read your transcript. Use My Degree Planner and your advisor for official progress."
-    : "Pick Computer Science to open that degree checklist. For any major, My Degree Planner in myUH shows completed and remaining courses.";
+  const program = profile.major !== "general";
+  els.yearWrap.hidden = !program;
+  els.clearChecks.hidden = !program;
+  els.planTools.hidden = !program;
+  els.planProgress.hidden = !program;
+  els.planNote.textContent = program
+    ? "Unofficial checklist from the 2026-2027 catalog, saved in Chrome. It does not read your transcript. If your catalog year is different, open that year’s catalog page. My Degree Planner and your advisor stay official."
+    : "Pick your major to open its catalog checklist. For any major, My Degree Planner in myUH shows completed and remaining courses.";
 
   const extras = majorLinks(profile.major, profile.catalogYear);
   els.planLinks.replaceChildren(...extras.map((link) => {
@@ -586,43 +700,49 @@ function renderPlan() {
   }));
 
   els.checklist.replaceChildren();
-  if (!cs) return;
+  if (!program) return;
 
-  const progress = checklistProgress(checks);
-  const summary = document.createElement("p");
-  summary.className = "plan-progress";
-  summary.textContent = `${progress.done} of ${progress.total} checklist items marked`;
-  els.checklist.append(summary);
-
-  for (const group of CS_CHECKLIST) {
-    const section = document.createElement("section");
-    section.className = "check-group";
-    const heading = document.createElement("h2");
-    heading.textContent = group.title;
-    section.append(heading);
-    if (group.note) {
-      const note = document.createElement("p");
-      note.className = "plan-note";
-      note.textContent = group.note;
-      section.append(note);
-    }
+  updateProgress();
+  for (const group of currentChecklist()) {
+    const rows = [];
     for (const item of [...(group.items || []), ...(group.slots || [])]) {
-      section.append(checkRow(item.id, item.label));
+      if (rowVisible(item.id, item.label)) rows.push(checkRow(item.id, item.label));
     }
     for (const choice of group.choices || []) {
+      const visibleOptions = choice.options.filter((option) => {
+        if (hideMarked && checks[option.id]) return false;
+        if (!planQuery) return true;
+        return `${choice.label} ${option.label}`.toLowerCase().includes(planQuery);
+      });
+      if (!visibleOptions.length) continue;
       const label = document.createElement("p");
       label.className = "choice-label";
       label.textContent = choice.label;
-      section.append(label);
-      for (const option of choice.options) section.append(checkRow(option.id, option.label));
+      rows.push(label);
+      for (const option of visibleOptions) rows.push(checkRow(option.id, option.label));
     }
+    if (!rows.length && (planQuery || hideMarked)) continue;
+
+    const section = document.createElement("details");
+    section.className = "check-group";
+    section.open = true;
+    const heading = document.createElement("summary");
+    heading.textContent = group.title;
+    section.append(heading);
+    for (const note of group.notes || []) {
+      const noteEl = document.createElement("p");
+      noteEl.className = "plan-note";
+      noteEl.textContent = note;
+      section.append(noteEl);
+    }
+    section.append(...rows);
     els.checklist.append(section);
   }
 }
 
 function checkRow(id, label) {
   const row = document.createElement("label");
-  row.className = "check-row";
+  row.className = "check-row" + (checks[id] ? " done" : "");
   const box = document.createElement("input");
   box.type = "checkbox";
   box.checked = Boolean(checks[id]);
@@ -630,9 +750,11 @@ function checkRow(id, label) {
     if (box.checked) checks[id] = true;
     else delete checks[id];
     await saveProfile();
-    const progress = checklistProgress(checks);
-    const summary = els.checklist.querySelector(".plan-progress");
-    if (summary) summary.textContent = `${progress.done} of ${progress.total} checklist items marked`;
+    if (hideMarked || planQuery) renderPlan();
+    else {
+      row.classList.toggle("done", box.checked);
+      updateProgress();
+    }
   });
   const text = document.createElement("span");
   text.textContent = label;
@@ -642,12 +764,21 @@ function checkRow(id, label) {
 
 els.togglePlan.addEventListener("click", () => setPlanOpen(!planOpen));
 
-els.majorSelect.addEventListener("change", async () => {
-  profile.major = els.majorSelect.value === "cs" ? "cs" : "general";
-  await saveProfile();
-  await applyMajorLinks();
+els.majorFilter.addEventListener("input", () => {
+  majorQuery = els.majorFilter.value;
+  fillMajors(profile.major);
+});
+
+els.majorSelect.addEventListener("change", () => chooseMajor(els.majorSelect.value));
+
+els.planFilter.addEventListener("input", () => {
+  planQuery = els.planFilter.value.trim().toLowerCase();
   renderPlan();
-  render();
+});
+
+els.hideDone.addEventListener("change", () => {
+  hideMarked = els.hideDone.checked;
+  renderPlan();
 });
 
 els.yearSelect.addEventListener("change", async () => {
@@ -659,7 +790,10 @@ els.yearSelect.addEventListener("change", async () => {
 });
 
 els.clearChecks.addEventListener("click", async () => {
-  checks = {};
+  const prefix = `${profile.major}-`;
+  for (const id of Object.keys(checks)) {
+    if (id.startsWith(prefix)) delete checks[id];
+  }
   await saveProfile();
   renderPlan();
 });
@@ -673,7 +807,8 @@ if (hasChromeStorage) {
     }
     if (changes[PROFILE_KEY]?.newValue) {
       profile = changes[PROFILE_KEY].newValue;
-      els.majorSelect.value = profile.major;
+      profile.major = normalizeMajor(profile.major);
+      fillMajors(profile.major);
       els.yearSelect.value = profile.catalogYear;
     }
     if (changes[CHECKS_KEY]) checks = changes[CHECKS_KEY].newValue || {};
@@ -684,9 +819,9 @@ if (hasChromeStorage) {
 // When the popup opens, load saved data, draw the list, and put the cursor in the search bar.
 links = await load();
 await loadProfile();
-fillSelect(els.majorSelect, MAJORS, profile.major);
+fillMajors(profile.major);
 fillSelect(els.yearSelect, CATALOG_YEARS, profile.catalogYear);
-els.yearWrap.hidden = profile.major !== "cs";
+els.yearWrap.hidden = profile.major === "general";
 await applyMajorLinks();
 render();
 els.search.focus();

@@ -10,7 +10,7 @@ UH QuickLinks is a Chrome extension I made that puts all the main University of 
 - Drag links around to put them in whatever order you want. Dragging a link into the Pinned section pins it too.
 - Add your own links with the + button, like a specific Canvas course or a club website. You can add search words too.
 - The pencil button turns on edit mode, where you can edit or delete links, undo a delete, or reset back to the default list.
-- Pick your major. Computer Science adds the degree checklist, catalog, academic map, and advising links, plus a personal checklist you can mark off.
+- Pick your major. Each undergraduate major adds its catalog page and a personal checklist from the 2026-2027 catalog. You can filter the major list, hide marked courses, and filter the checklist.
 - Everything saves to your Chrome account, so it carries over to other computers.
 - Alt+Shift+U opens it without clicking.
 
@@ -29,7 +29,8 @@ UH QuickLinks is a Chrome extension I made that puts all the main University of 
 - `popup.css` is all the styling (UH red, plus dark mode).
 - `popup.js` handles the search, pinning, drag and drop, adding/removing links, and saving.
 - `links.js` is the default list of UH links.
-- `degree.js` has the major list, catalog-year links, and the Computer Science checklist.
+- `degree.js` has the major list, catalog-year links, and checklist helpers.
+- `degree-data.js` has the unofficial checklist for each undergraduate major.
 - `icons/` has the extension icons: `icon16.png`, `icon32.png`, `icon48.png`, and `icon128.png`.
 
 ## Changing the default links
@@ -46,7 +47,7 @@ The default links are in `links.js`. Each one looks like this:
 
 It only uses two permissions. `storage` saves your links, major, checklist, and order, and `favicon` shows each site's icon next to its link. It doesn't read any websites or collect any browsing data.
 
-The Computer Science checklist is a personal tracker based on the NSM form. It does not read your transcript. My Degree Planner and your advisor are the official sources for degree progress.
+The major checklists are personal trackers built from the 2026-2027 undergraduate catalog. They do not read your transcript. Catalog rules change by year, track, and college, so My Degree Planner and your advisor are the official sources for degree progress.
 
 ## Built with
 

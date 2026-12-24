@@ -30,8 +30,8 @@
 
 /* Chrome sizes the popup based on the body, so the width has to be set here. */
 body {
-  width: 360px;
-  max-height: 580px;
+  width: 420px;
+  max-height: 600px;
   margin: 0;
   font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--text);
@@ -79,22 +79,24 @@ body {
   color: var(--text);
   font-size: 14px;
 }
-#search:focus, .add-form input:focus, .major-bar select:focus { outline: none; border-color: var(--uh-red); box-shadow: 0 0 0 3px var(--focus); }
+#search:focus, .add-form input:focus, .major-bar select:focus, .major-bar input:focus, .plan-tools input:focus { outline: none; border-color: var(--uh-red); box-shadow: 0 0 0 3px var(--focus); }
 
 .major-bar {
   display: flex;
   gap: 8px;
   padding: 0 12px 8px;
+  align-items: end;
 }
 .major-bar label {
-  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 2px;
   color: var(--muted);
   font-size: 11px;
 }
-.major-bar select {
+.major-pick { flex: 1; min-width: 0; }
+#yearWrap { width: 108px; flex: none; }
+.major-bar select, .major-bar input, .plan-tools input {
   width: 100%;
   padding: 5px 6px;
   border: 1px solid var(--border);
@@ -103,6 +105,30 @@ body {
   color: var(--text);
   font-size: 12px;
 }
+.major-bar input { margin-bottom: 4px; }
+.major-results {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 4px;
+  max-height: 148px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.major-results button {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  padding: 5px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  font: inherit;
+}
+.major-results button:hover { background: var(--hover); }
+.major-empty { color: var(--muted); padding: 5px 6px; font-size: 12px; }
 
 /* The form for adding a custom link. It only shows after clicking +. */
 .add-form {
@@ -203,8 +229,20 @@ body.editing .edit-btn, body.editing .delete-btn { display: inline-block; }
   cursor: pointer;
 }
 .plan-link:hover { border-color: var(--uh-red); }
-.plan-progress { margin: 4px 8px 8px; font-weight: 600; }
+.plan-tools { display: flex; align-items: center; gap: 8px; padding: 0 8px 6px; }
+.plan-tools input { flex: 1; }
+.hide-done { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.plan-progress-wrap { padding: 0 8px 8px; }
+.plan-progress { margin: 0 0 4px; font-weight: 600; }
+.progress-track { height: 8px; border-radius: 999px; background: var(--border); overflow: hidden; }
+.progress-bar { height: 100%; width: 0; background: var(--uh-red); }
 .check-group { padding: 0 4px 6px; }
+.check-group summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+  padding: 6px 6px 2px;
+}
 .choice-label { margin: 8px 8px 2px; color: var(--muted); font-size: 12px; }
 .check-row {
   display: flex;
@@ -216,6 +254,7 @@ body.editing .edit-btn, body.editing .delete-btn { display: inline-block; }
 }
 .check-row:hover { background: var(--hover); }
 .check-row input { margin-top: 2px; }
+.check-row.done span { color: var(--muted); text-decoration: line-through; }
 #planView { overflow-y: auto; padding: 0 6px 8px; flex: 1; }
 #clearChecks { margin: 4px 8px 8px; }
 .footer-actions { display: flex; gap: 10px; }
